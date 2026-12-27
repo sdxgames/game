@@ -7,7 +7,7 @@ env:
   # Asli ads ke liye "false" karo
   TEST_ADS: "false"
   # Kitne second baad beech mein ad aaye
-  AD_EVERY_SECONDS: "180"
+  AD_EVERY_SECONDS: "120"
 
 permissions:
   contents: read
@@ -83,18 +83,16 @@ jobs:
           public class MainActivity extends BridgeActivity {
               private final Handler timer = new Handler(Looper.getMainLooper());
               private boolean loading = false;
-              private final Runnable showAd = new Runnable() {
-                  @Override
-                  public void run() {
-                      if (!loading) StartAppAd.showAd(MainActivity.this);
-                      timer.postDelayed(this, __SEC__ * 1000L);
-                  }
-              };
-
               @Override
               public void onCreate(Bundle state) {
                   StartAppSDK.setTestAdsEnabled(__TEST__);
                   super.onCreate(state);
+                  StartAppSDK.initParams(this, "__APP_ID__")
+                      .setReturnAdsEnabled(false)
+                      .setCallback(new Runnable() {
+                          @Override public void run() { }
+                      })
+                      .init();
                   bridge.getWebView().addJavascriptInterface(this, "AdBridge");
                   bridge.getWebView().reload();
 
@@ -103,12 +101,10 @@ jobs:
               @Override
               public void onResume() {
                   super.onResume();
-                  timer.postDelayed(showAd, __SEC__ * 1000L);
               }
 
               @Override
               public void onPause() {
-                  timer.removeCallbacks(showAd);
                   super.onPause();
               }
 
@@ -127,7 +123,7 @@ jobs:
 
               private long lastAd = 0;
 
-              // Pause aur Time Up par ad, kam se kam 60 second ke gap se
+              // Triggered ads ke beech kam se kam 60 second ka gap
               @JavascriptInterface
               public void breakAd() {
                   runOnUiThread(() -> {
@@ -186,29 +182,51 @@ jobs:
                   });
               }
           }
-          """.replace("__SEC__", os.environ["AD_EVERY_SECONDS"]).replace("__TEST__", os.environ["TEST_ADS"]))
+          """.replace("__SEC__", os.environ["AD_EVERY_SECONDS"]).replace("__TEST__", os.environ["TEST_ADS"]).replace("__APP_ID__", os.environ["STARTIO_APP_ID"]))
 
-          # DRIVE button dabane par pehle ad
+          # Ads on pause resume, garage exit, and every 1 minute of active driving.
           open("android/app/src/main/assets/public/index.html", "a").write("""
           <script>
           (function(){
-            var ok = false;
-            document.addEventListener('click', function(e){
-              var b = e.target.closest && e.target.closest('#go');
-              if (!b || b.disabled || ok || !window.AdBridge) return;
-              e.stopImmediatePropagation();
-              e.preventDefault();
-              window.AdBridge.rewarded();
-            }, true);
-            document.addEventListener('click', function(e){
-              if (window.AdBridge && e.target.closest && e.target.closest('[data-t="pause"], #overOk'))
+            if (window.__startIoHooksInstalled) return;
+            window.__startIoHooksInstalled = true;
+
+            function requestAd(){
+              if (window.AdBridge && typeof window.AdBridge.breakAd === 'function') {
                 window.AdBridge.breakAd();
+              }
+            }
+
+            // Resume from pause: show an interstitial request, then let the game resume normally.
+            document.addEventListener('click', function(e){
+              var resume = e.target.closest && e.target.closest('#pResume');
+              if (resume) requestAd();
             }, true);
-            window.adDone = function(){
-              ok = true;
-              document.getElementById('go').click();
-              ok = false;
-            };
+
+            // Leaving the garage by pressing DRIVE: request an ad, without blocking the game.
+            document.addEventListener('click', function(e){
+              var drive = e.target.closest && e.target.closest('#go');
+              if (drive && !drive.disabled) requestAd();
+            }, true);
+
+            // Count only active driving time. Pause, garage, and game-over time do not count.
+            var activeSeconds = 0;
+            window.setInterval(function(){
+              var hud = document.getElementById('hud');
+              var garage = document.getElementById('garage');
+              var pause = document.getElementById('pause');
+              var over = document.getElementById('over');
+              var driving = hud && !hud.hidden &&
+                !(garage && !garage.hidden) &&
+                !(pause && pause.classList.contains('on')) &&
+                !(over && over.classList.contains('on'));
+              if (!driving) return;
+              activeSeconds += 1;
+              if (activeSeconds >= 60) {
+                activeSeconds = 0;
+                requestAd();
+              }
+            }, 1000);
           })();
           </script>
           """)
