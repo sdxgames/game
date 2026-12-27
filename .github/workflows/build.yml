@@ -97,6 +97,20 @@ jobs:
           """ % (os.environ["AD_EVERY_SECONDS"], os.environ["AD_EVERY_SECONDS"], os.environ["TEST_ADS"]))
           PY
           python3 patch.py
+      - name: App icon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download game --repo "$GITHUB_REPOSITORY" --pattern "*.png" --output icon.png; then
+            res=android/app/src/main/res
+            for x in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+              d=$res/mipmap-${x%:*}
+              for n in ic_launcher ic_launcher_round; do
+                convert icon.png -resize ${x#*:}x${x#*:}^ -gravity center -extent ${x#*:}x${x#*:} $d/$n.png
+              done
+            done
+            rm -rf $res/mipmap-anydpi-v26
+          fi
       - name: Build
         run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
