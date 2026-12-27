@@ -70,24 +70,38 @@ jobs:
           import android.os.Bundle;
           import android.os.Handler;
           import android.os.Looper;
-          import com.startapp.sdk.adsbase.StartAppAd;
+          import android.webkit.JavascriptInterface;
           import com.getcapacitor.BridgeActivity;
+          import com.startapp.sdk.adsbase.Ad;
+          import com.startapp.sdk.adsbase.StartAppAd;
           import com.startapp.sdk.adsbase.StartAppSDK;
+          import com.startapp.sdk.adsbase.adlisteners.AdDisplayListener;
+          import com.startapp.sdk.adsbase.adlisteners.AdEventListener;
+          import com.startapp.sdk.adsbase.adlisteners.VideoListener;
 
           public class MainActivity extends BridgeActivity {
               private final Handler timer = new Handler(Looper.getMainLooper());
+              private boolean loading = false;
               private final Runnable showAd = new Runnable() {
                   @Override
                   public void run() {
-                      StartAppAd.showAd(MainActivity.this);
-                      timer.postDelayed(this, %s * 1000L);
+                      if (!loading) StartAppAd.showAd(MainActivity.this);
+                      timer.postDelayed(this, __SEC__ * 1000L);
                   }
               };
 
               @Override
+              public void onCreate(Bundle state) {
+                  StartAppSDK.setTestAdsEnabled(__TEST__);
+                  super.onCreate(state);
+                  bridge.getWebView().addJavascriptInterface(this, "AdBridge");
+                  bridge.getWebView().reload();
+              }
+
+              @Override
               public void onResume() {
                   super.onResume();
-                  timer.postDelayed(showAd, %s * 1000L);
+                  timer.postDelayed(showAd, __SEC__ * 1000L);
               }
 
               @Override
@@ -96,13 +110,76 @@ jobs:
                   super.onPause();
               }
 
-              @Override
-              public void onCreate(Bundle state) {
-                  StartAppSDK.setTestAdsEnabled(%s);
-                  super.onCreate(state);
+              private void startGame() {
+                  loading = false;
+                  bridge.getWebView().evaluateJavascript("window.adDone && window.adDone()", null);
+              }
+
+              @JavascriptInterface
+              public void rewarded() {
+                  runOnUiThread(() -> {
+                      if (loading) return;
+                      loading = true;
+                      final StartAppAd ad = new StartAppAd(this);
+                      final boolean[] done = {false, false};
+                      // 10 second tak ad na aaye to game shuru
+                      final Runnable giveUp = () -> { done[1] = true; startGame(); };
+                      timer.postDelayed(giveUp, 10000);
+                      ad.setVideoListener(new VideoListener() {
+                          @Override
+                          public void onVideoCompleted() { done[0] = true; }
+                      });
+                      ad.loadAd(StartAppAd.AdMode.REWARDED_VIDEO, new AdEventListener() {
+                          @Override
+                          public void onReceiveAd(Ad a) {
+                              if (done[1]) return;
+                              timer.removeCallbacks(giveUp);
+                              ad.showAd(new AdDisplayListener() {
+                                  @Override
+                                  public void adHidden(Ad x) {
+                                      loading = false;
+                                      if (done[0]) startGame();
+                                  }
+                                  @Override
+                                  public void adDisplayed(Ad x) {}
+                                  @Override
+                                  public void adClicked(Ad x) {}
+                                  @Override
+                                  public void adNotDisplayed(Ad x) { startGame(); }
+                              });
+                          }
+                          @Override
+                          public void onFailedToReceiveAd(Ad a) {
+                              if (done[1]) return;
+                              timer.removeCallbacks(giveUp);
+                              startGame();
+                          }
+                      });
+                  });
               }
           }
-          """ % (os.environ["AD_EVERY_SECONDS"], os.environ["AD_EVERY_SECONDS"], os.environ["TEST_ADS"]))
+          """.replace("__SEC__", os.environ["AD_EVERY_SECONDS"]).replace("__TEST__", os.environ["TEST_ADS"]))
+
+          # DRIVE button dabane par pehle ad
+          open("android/app/src/main/assets/public/index.html", "a").write("""
+          <script>
+          (function(){
+            var ok = false;
+            document.addEventListener('click', function(e){
+              var b = e.target.closest && e.target.closest('#go');
+              if (!b || b.disabled || ok || !window.AdBridge) return;
+              e.stopImmediatePropagation();
+              e.preventDefault();
+              window.AdBridge.rewarded();
+            }, true);
+            window.adDone = function(){
+              ok = true;
+              document.getElementById('go').click();
+              ok = false;
+            };
+          })();
+          </script>
+          """)
           PY
           python3 patch.py
       - name: App icon
