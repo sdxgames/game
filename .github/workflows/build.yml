@@ -102,6 +102,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release download game --repo "$GITHUB_REPOSITORY" --pattern "*.png" --output icon.png; then
+            sudo apt-get update
+            sudo apt-get install -y imagemagick
             res=android/app/src/main/res
             for x in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
               d=$res/mipmap-${x%:*}
