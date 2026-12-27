@@ -54,7 +54,15 @@ jobs:
 
           v = "android/variables.gradle"
           s = open(v).read()
-          open(v, "w").write(re.sub(r"minSdkVersion = \d+", "minSdkVersion = 24", s))
+          s = re.sub(r"minSdkVersion = \d+", "minSdkVersion = 24", s)
+          s = re.sub(r"compileSdkVersion = \d+", "compileSdkVersion = 36", s)
+          open(v, "w").write(s)
+
+          g = "android/build.gradle"
+          s = open(g).read()
+          s, n = re.subn(r"com\.android\.tools\.build:gradle:[\d.]+", "com.android.tools.build:gradle:8.9.1", s)
+          assert n == 1
+          open(g, "w").write(s)
 
           j = glob.glob("android/app/src/main/java/**/MainActivity.java", recursive=True)[0]
           open(j, "w").write("""package com.sdxgames.openworldcardrive;
