@@ -1,15 +1,22 @@
 name: Build APK
-on: [push, workflow_dispatch]
+on:
+  push:
+  workflow_dispatch:
+  release:
+    types: [published]
 jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip and join game
+        with: {ref: main}
+      - name: Unzip project and add latest game
+        env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           for z in part*.zip; do unzip -o "$z"; done
           mkdir -p app/src/main/assets
-          cat parts/game.part* > app/src/main/assets/index.html
+          gh release download --pattern '*.html' --dir game
+          python3 patch.py game/*.html app/src/main/assets/index.html
           curl -fL https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js -o app/src/main/assets/three.min.js
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: 17}
